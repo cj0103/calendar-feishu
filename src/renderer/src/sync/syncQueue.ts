@@ -228,16 +228,6 @@ export class SyncQueueManager {
   }
 
   /**
-   * 获取当前处理状态
-   */
-  getProcessingStatus(): { isProcessing: boolean; currentTask: SyncTask | null } {
-    return {
-      isProcessing: this.isProcessing,
-      currentTask: this.currentTask
-    }
-  }
-
-  /**
    * 移除已完成的同步项目
    */
   remove(eventId: string): void {

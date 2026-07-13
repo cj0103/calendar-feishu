@@ -27,6 +27,11 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
+    server: {
+      headers: {
+        'Content-Security-Policy': "default-src 'self'; frame-src *; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://hpgateway.hpq.sh.cn https://open.feishu.cn https://*.feishu.cn https://*.feishucdn.com;"
+      }
+    },
     build: {
       rollupOptions: {
         input: {

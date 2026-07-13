@@ -12,6 +12,11 @@ export interface CalendarEvent {
   feishuEventId?: string      // 飞书日程 ID（用于判断创建还是更新）
   endTime?: string            // 结束时间（ISO 格式）
   lastSyncTime?: number       // 最后同步时间戳（用于冲突判断）
+
+  // OA 同步字段
+  oaSynced?: boolean          // OA 同步状态
+  oaSyncTime?: number         // OA 同步时间戳
+  skipSync?: boolean          // 不同步日历（仅本地保存）
 }
 
 /**
@@ -28,44 +33,6 @@ export interface FeishuCalendar {
   is_third_party?: boolean
   role?: 'owner' | 'writer' | 'reader'
   summary_alias?: string
-}
-
-export interface CalendarDay {
-  date: string
-  day: number
-  events: CalendarEvent[]
-  isToday: boolean
-  isCurrentMonth: boolean
-}
-
-export interface CalendarDayInfo {
-  date: string
-  day: number | null
-  isCurrentMonth: boolean
-  isPrevMonth: boolean
-  isNextMonth: boolean
-  isWeekend: boolean
-}
-
-export interface AppConfig {
-  appId: string
-  appSecret: string
-  selectedCalendars: string[]
-  syncInterval: number
-  displaySettings: {
-    showWeekNumber: boolean
-    firstDayOfWeek: number
-    eventCountPerDay: number
-  }
-}
-
-export interface SyncQueue {
-  id: number
-  eventId: string
-  operation: 'create' | 'update' | 'delete'
-  payload: CalendarEvent
-  createdAt: string
-  status: 'pending' | 'syncing' | 'synced' | 'failed'
 }
 
 /**
@@ -105,6 +72,15 @@ export interface Settings {
   
   // 同步设置
   syncTime?: string            // 定时同步时间（格式 "HH:MM"，默认 "12:00"）
+
+  // OA 同步设置
+  enableOASync?: boolean       // OA 同步功能开关（默认 false）
+  oaToken?: string             // OA Token
+  oaUserName?: string          // 用户名（脱敏：YOUR_NAME）
+  oaParticipantCode?: string   // 参与人编码（脱敏：YOUR_CODE）
+  oaUnitName?: string          // 单位名称（脱敏：YOUR_UNIT）
+  oaLoginUrl?: string          // OA 登录页面 URL
+  oaApiUrl?: string            // OA API 地址（用户自行配置）
 }
 
 /**
@@ -145,40 +121,6 @@ export interface ExportEvent {
     source: 'local' | 'feishu'
     feishuEventId?: string
   }
-}
-
-/**
- * 导出信息接口
- */
-export interface ExportInfo {
-  exportedAt: string
-  dateRange: {
-    start: string
-    end: string
-  }
-  totalEvents: number
-  withAttachments: number
-  formatVersion: string
-}
-
-/**
- * 导出数据接口
- */
-export interface ExportData {
-  exportInfo: ExportInfo
-  events: ExportEvent[]
-  stickyNotes?: StickyNoteExport[]
-}
-
-/**
- * 导出便签字段
- */
-export interface StickyNoteExport {
-  id: string
-  title: string
-  importance: 'low' | 'medium' | 'high'
-  createdAt: string
-  completedAt: string
 }
 
 export interface LongTermReminder {

@@ -122,29 +122,6 @@ function isLastDayOfLunarMonth(year: number, month: number, day: number): boolea
 }
 
 /**
- * 格式化农历日期为中文
- * @param month 农历月份
- * @param day 农历日期
- * @returns 格式化后的字符串（如"正月初一"）
- */
-export function formatLunarDate(month: number, day: number): string {
-  const monthStr = lunarMonths[month - 1] || '正月'
-  const dayStr = lunarDays[day - 1] || '初一'
-  return `${monthStr}${dayStr}`
-}
-
-/**
- * 获取农历节日名称
- * @param month 农历月份
- * @param day 农历日期
- * @returns 节日名称（如"春节"），如果没有节日返回 null
- */
-export function getLunarFestival(month: number, day: number): string | null {
-  const key = `${month}-${day}`
-  return lunarFestivals[key] || null
-}
-
-/**
  * 缓存对象，避免重复计算
  */
 const lunarCache = new Map<string, LunarInfo>()
@@ -169,11 +146,4 @@ export function getLunarDateCached(date: Date): LunarInfo {
   
   lunarCache.set(key, lunar)
   return lunar
-}
-
-/**
- * 清除缓存
- */
-export function clearLunarCache(): void {
-  lunarCache.clear()
 }

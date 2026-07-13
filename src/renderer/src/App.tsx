@@ -12,32 +12,11 @@ import { FeishuConfigWizard } from './components/FeishuConfigWizard'
 import { applyOpacity } from './utils/colorUtils'
 import { holidayManager, DayType } from './utils/holidayManager'
 import { getLunarDateCached } from './utils/lunarUtils'
+import { savePersonalLog, isValidOATime } from './services/oa-api'
+import { formatTimeForSort } from './utils/timeUtils'
 
 // 星期几的显示名称
 const weekDays = ['一', '二', '三', '四', '五', '六', '日']
-
-/**
- * 获取星期几的中文名称
- * @param dateStr 日期字符串（YYYY-MM-DD）
- * @returns 星期几（如"星期日"）
- */
-function getDayOfWeek(dateStr: string): string {
-  const date = new Date(dateStr)
-  const day = date.getDay()
-  const weekDaysFull = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
-  return weekDaysFull[day]
-}
-
-/**
- * 获取农历日期字符串
- * @param dateStr 日期字符串（YYYY-MM-DD）
- * @returns 农历日期（如"正月初一"）
- */
-function getLunarDate(dateStr: string): string {
-  const date = new Date(dateStr)
-  const lunarInfo = getLunarDateCached(date)
-  return lunarInfo.lunarStr || ''
-}
 
 /** 日历日期信息接口 */
 interface CalendarDayInfo {
@@ -235,7 +214,15 @@ function App(): JSX.Element {
           todayButtonBgColor: parsed.todayButtonBgColor || '#2563eb',
           weekDayTextColor: parsed.weekDayTextColor || '#6b7280',
           weekDayTextSize: parsed.weekDayTextSize ?? 12,
-          syncTime: parsed.syncTime || '12:00'
+          syncTime: parsed.syncTime || '12:00',
+          // OA 同步设置
+          enableOASync: parsed.enableOASync ?? false,
+          oaToken: parsed.oaToken ?? '',
+          oaUserName: parsed.oaUserName ?? '',
+          oaParticipantCode: parsed.oaParticipantCode ?? '',
+          oaUnitName: parsed.oaUnitName ?? '',
+          oaLoginUrl: parsed.oaLoginUrl ?? '',
+          oaApiUrl: parsed.oaApiUrl ?? ''
         })
       } catch (e) {
         console.error('Failed to load settings:', e)
@@ -309,6 +296,62 @@ function App(): JSX.Element {
       // 设置定时同步时间
       const [hour, minute] = (settings.syncTime || '12:00').split(':').map(Number)
       syncManager.setSyncTime(hour || 12, minute || 0)
+
+      // 注册 OA 同步回调（飞书同步成功后触发 OA 同步）
+      // 使用 ref 读取最新 settings，避免闭包过期
+      syncManager.setOASyncCallback(async (event: CalendarEvent | null) => {
+        const currentSettings = JSON.parse(localStorage.getItem('calendar-settings') || '{}') as Settings
+        if (!currentSettings.enableOASync || !currentSettings.oaToken) return
+
+        const doOASync = async (targetEvent: CalendarEvent) => {
+          if (!isValidOATime(targetEvent.date)) {
+            console.log(`跳过 OA 同步 ${targetEvent.title}：超过 7 天限制`)
+            return
+          }
+          const params = {
+            apiUrl: currentSettings.oaApiUrl || '',
+            beginTime: `${targetEvent.date} ${targetEvent.time || '09:00'}`,
+            endTime: `${targetEvent.date} ${targetEvent.time ? add30Minutes(targetEvent.time) : '09:30'}`,
+            content: targetEvent.title,
+            commonKey: ['ty_rcgz'],
+            token: currentSettings.oaToken!,
+            participant: currentSettings.oaUserName || '',
+            participantCode: currentSettings.oaParticipantCode || '',
+            userName: currentSettings.oaUserName || '',
+            unitName: currentSettings.oaUnitName || ''
+          }
+          try {
+            const result = await savePersonalLog(params)
+            if (result.flag === 0) {
+              const allEvents = JSON.parse(localStorage.getItem('calendar-events') || '[]') as CalendarEvent[]
+              const updated = allEvents.map(e => 
+                e.id === targetEvent.id ? { ...e, oaSynced: true, oaSyncTime: Date.now() } : e
+              )
+              localStorage.setItem('calendar-events', JSON.stringify(updated))
+              setEvents(updated)
+              console.log(`✅ OA 同步成功：${targetEvent.title}`)
+            } else if (result.flag === -1) {
+              console.error(' OA Token 已过期，请在设置中重新扫码登录')
+            }
+          } catch (err) {
+            console.error('OA 同步失败:', err)
+          }
+        }
+
+        if (event) {
+          // 单条同步模式：飞书同步成功后立即同步该条到 OA
+          console.log(`🔄 飞书同步成功，开始 OA 同步：${event.title}`)
+          doOASync(event)
+        } else {
+          // 批量同步模式：定时同步完成后，同步过去 7 天内所有未同步的日程
+          console.log('🔄 定时同步完成，开始批量 OA 同步...')
+          const allEvents = JSON.parse(localStorage.getItem('calendar-events') || '[]') as CalendarEvent[]
+          const pendingEvents = allEvents.filter((e: CalendarEvent) => 
+            isValidOATime(e.date) && !e.oaSynced && !e.skipSync
+          )
+          await Promise.allSettled(pendingEvents.map(doOASync))
+        }
+      })
       
       setSyncInitialized(true)
     }
@@ -547,7 +590,7 @@ function App(): JSX.Element {
       // 获取队列统计
       const queueStats = syncManager.getPendingQueueStats()
       if (queueStats.total > 0) {
-        console.log(`📝 有待同步项目：${queueStats.total} 个（队列会自动处理）`)
+        console.log(` 有待同步项目：${queueStats.total} 个（队列会自动处理）`)
       }
       
       // 执行增量同步（飞书 → 本地）
@@ -570,6 +613,7 @@ function App(): JSX.Element {
       if (totalSynced > 0) {
         console.log(`✅ 同步完成！新增 ${result.added}，更新 ${result.updated}，上传 ${result.uploaded}`)
       }
+      // OA 同步已通过 SyncManager 回调处理，无需在此调用
     } catch (error: any) {
       setSyncStatus(prev => ({
         ...prev,
@@ -579,32 +623,13 @@ function App(): JSX.Element {
       console.error('同步失败:', error)
     }
   }
-  
-  // 清空同步队列
-  const handleClearQueue = (): void => {
-    syncQueue.clear()
-    console.log('✅ 同步队列已清空')
-  }
-  
-  // 诊断功能：检查 localStorage 中事件的 feishuEventId 状态
-  const handleDiagnose = (): void => {
-    const events = syncManager.loadEventsFromLocalStorage()
-    const withoutFeishuId = events.filter(e => !e.feishuEventId)
-    const withFeishuId = events.filter(e => e.feishuEventId)
-    
-    console.log('📊 诊断结果:')
-    console.log(`总事件数：${events.length}`)
-    console.log(`有 feishuEventId: ${withFeishuId.length}`)
-    console.log(`无 feishuEventId: ${withoutFeishuId.length}`)
-    
-    if (withoutFeishuId.length > 0) {
-      console.log('⚠️ 以下事件没有 feishuEventId:')
-      console.log(withoutFeishuId.map(e => ({ id: e.id, title: e.title, date: e.date })))
-    }
-    
-    // 检查队列状态
-    const queueStats = syncManager.getPendingQueueStats()
-    console.log('📝 队列状态:', queueStats)
+
+  // 辅助函数：时间加 30 分钟
+  const add30Minutes = (time: string): string => {
+    const [h, m] = time.split(':').map(Number)
+    const date = new Date()
+    date.setHours(h, m + 30)
+    return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`
   }
 
   // 获取今天的日期字符串（本地时间）
@@ -672,16 +697,6 @@ function App(): JSX.Element {
     return days
   }
 
-  const formatTimeForSort = (time: string): string => {
-    if (!time) return '0000'
-    let formatted = time
-    if (time.length <= 2) formatted = time
-    else if (time.length === 3) formatted = `${time.slice(0, 1)}:${time.slice(1)}`
-    else if (time.length >= 4) formatted = `${time.slice(0, 2)}:${time.slice(2, 4)}`
-    const [h, m] = formatted.split(':')
-    return `${(h || '0').padStart(2, '0')}${(m || '0').padStart(2, '0')}`
-  }
-
   // 使用 useMemo 缓存按日期分组的日程
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>()
@@ -723,6 +738,12 @@ function App(): JSX.Element {
       setEvents(updated)
       saveEventsToLocalStorage(updated)
       
+      //  如果勾选了"不同步日历"，不加入同步队列
+      if (eventData.skipSync) {
+        console.log(`⏭️ 跳过同步（skipSync）：${eventData.title}`)
+        return
+      }
+      
       // ⭐ 关键判断：根据 feishuEventId 决定创建还是更新
       if (eventData.feishuEventId) {
         // 已有飞书 ID → 更新飞书日程
@@ -749,7 +770,13 @@ function App(): JSX.Element {
       setEvents(updated)
       saveEventsToLocalStorage(updated)
       
-      // ⭐ 新建日程加入同步队列
+      // ⭐ 如果勾选了"不同步日历"，不加入同步队列
+      if (newEvent.skipSync) {
+        console.log(`⏭️ 跳过同步（skipSync）：${newEvent.title}`)
+        return
+      }
+      
+      //  新建日程加入同步队列
       setTimeout(() => {
         syncManager.syncCreateToFeishu(newEvent)
       }, 0)
@@ -881,7 +908,7 @@ function App(): JSX.Element {
             className={`w-6 h-6 flex items-center justify-center rounded relative ${
               syncStatus.syncing ? 'animate-spin bg-blue-200 text-blue-700' : 'hover:bg-green-100 text-green-600'
             }`}
-            title={syncStatus.lastSyncTime ? `最后同步：${new Date(syncStatus.lastSyncTime).toLocaleString()}` : '点击同步飞书日历'}
+            title={syncStatus.lastSyncTime ? `最后同步：${new Date(syncStatus.lastSyncTime).toLocaleString()}` : '手动同步日历'}
           >
             {syncStatus.error ? '⚠️' : '🔄'}
             {/* 待同步数量徽章 */}

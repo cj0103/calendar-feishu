@@ -88,13 +88,6 @@ export function convertToLocalEvent(feishuEvent: any): CalendarEvent {
 }
 
 /**
- * 生成唯一的本地 ID
- */
-export function generateLocalId(): string {
-  return Date.now().toString() + Math.random().toString(36).substr(2, 9)
-}
-
-/**
  * 保存 sync_token 到 localStorage
  */
 export function saveSyncToken(token: string): void {
@@ -109,44 +102,16 @@ export function loadSyncToken(): string | null {
 }
 
 /**
- * 保存最后同步时间
+ * 保存最后同步时间到 localStorage
  */
-export function saveLastSyncTime(time: number): void {
-  localStorage.setItem('feishu_last_sync_time', time.toString())
+export function saveLastSyncTime(timestamp: number): void {
+  localStorage.setItem('feishu_last_sync_time', timestamp.toString())
 }
 
 /**
- * 加载最后同步时间
+ * 从 localStorage 加载最后同步时间
  */
 export function loadLastSyncTime(): number | null {
-  const time = localStorage.getItem('feishu_last_sync_time')
-  return time ? parseInt(time) : null
-}
-
-/**
- * 从本地事件中查找与飞书事件 ID 匹配的事件
- */
-export function findLocalByFeishuId(events: CalendarEvent[], feishuEventId: string): CalendarEvent | null {
-  return events.find(event => event.feishuEventId === feishuEventId) || null
-}
-
-/**
- * 合并事件到本地数据（避免重复）
- */
-export function mergeEvents(localEvents: CalendarEvent[], newEvents: CalendarEvent[]): CalendarEvent[] {
-  const eventMap = new Map<string, CalendarEvent>()
-  
-  // 先添加本地事件
-  localEvents.forEach(event => {
-    eventMap.set(event.id, event)
-  })
-  
-  // 再添加新事件（如果 ID 已存在则跳过）
-  newEvents.forEach(event => {
-    if (!eventMap.has(event.id)) {
-      eventMap.set(event.id, event)
-    }
-  })
-  
-  return Array.from(eventMap.values())
+  const value = localStorage.getItem('feishu_last_sync_time')
+  return value ? parseInt(value, 10) : null
 }

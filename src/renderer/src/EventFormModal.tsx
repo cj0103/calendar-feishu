@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { CalendarEvent } from '../types'
+import { formatTimeForSort } from './utils/timeUtils'
 
 interface EventFormData {
   date: string
@@ -37,6 +38,7 @@ export default function EventFormModal({
     importance: 'medium',
     description: ''
   })
+  const [skipSync, setSkipSync] = useState(editingEvent?.skipSync ?? false)
   const [errors, setErrors] = useState<{ time?: string; title?: string }>({})
 
   useEffect(() => {
@@ -100,18 +102,6 @@ export default function EventFormModal({
     if (time.length === 3) return `${time.slice(0, 1)}:${time.slice(1)}`
     if (time.length >= 4) return `${time.slice(0, 2)}:${time.slice(2, 4)}`
     return time
-  }
-
-  const formatTimeForSort = (time: string): string => {
-    if (!time) return '0000'
-    // 如果已经包含冒号，解析并格式化
-    if (time.includes(':')) {
-      const [h, m] = time.split(':')
-      return `${(h || '0').padStart(2, '0')}${(m || '0').padStart(2, '0')}`
-    }
-    // 纯数字格式，补齐到 4 位
-    const padded = time.padStart(4, '0')
-    return padded.slice(0, 4)
   }
 
   const handleSubmit = (): void => {
@@ -187,7 +177,9 @@ export default function EventFormModal({
       // ⭐ 飞书同步相关字段：保留 feishuEventId 和 lastSyncTime
       feishuEventId: editingEvent?.feishuEventId,
       endTime: endTimeISO,
-      lastSyncTime: editingEvent?.lastSyncTime
+      lastSyncTime: editingEvent?.lastSyncTime,
+      // ⭐ 不同步日历选项
+      skipSync: skipSync
     }
     
     console.log('📝 Form submit:', {
@@ -312,6 +304,18 @@ export default function EventFormModal({
               rows={4}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
             />
+          </div>
+
+          <div className="border-t pt-3">
+            <label className="flex items-center text-xs text-gray-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={skipSync}
+                onChange={(e) => setSkipSync(e.target.checked)}
+                className="mr-2"
+              />
+              不同步日历（仅本地保存，不同步到飞书/OA）
+            </label>
           </div>
         </div>
 

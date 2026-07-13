@@ -2,7 +2,7 @@
  * 桌面日历应用 - 主进程入口
  * 功能包括：窗口管理、系统托盘、IPC 通信、飞书 API 集成等
  */
-import { app, shell, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, session } from 'electron'
 import { join } from 'path'
 import { writeFileSync, readFileSync, existsSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -274,6 +274,30 @@ function createWindow(): void {
 
 app.whenReady().then(() => {
   electronApp.setAppUserModelId('com.desktop.calendar')
+
+  // 跳过 OA 内部服务器的证书验证（自签名/内部 CA），用于 renderer 进程的 fetch 请求
+  // 域名从配置中读取，避免硬编码敏感信息
+  session.defaultSession.setCertificateVerifyProc((request, callback) => {
+    const hostname = request.hostname
+    // 从用户配置中读取需要跳过验证的域名
+    const configPath = path.join(app.getPath('userData'), 'feishu-user-config.json')
+    try {
+      if (fs.existsSync(configPath)) {
+        const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'))
+        const oaApiUrl = config.oaApiUrl || ''
+        if (oaApiUrl) {
+          const url = new URL(oaApiUrl)
+          if (hostname === url.hostname) {
+            callback(0) // 0 = 信任证书
+            return
+          }
+        }
+      }
+    } catch (e) {
+      // 配置读取失败，忽略
+    }
+    callback(-2) // -2 = 使用默认验证
+  })
 
   // 当其他窗口获得焦点时，确保日历层级正确
   app.on('browser-window-focus', (_, focusedWindow) => {
