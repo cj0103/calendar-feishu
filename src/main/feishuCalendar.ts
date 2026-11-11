@@ -260,66 +260,6 @@ class FeishuCalendarAPI {
   }
 
   /**
-   * 创建事件
-   * @param calendarId 日历 ID
-   * @param eventData 事件数据
-   */
-  async createEvent(calendarId: string, eventData: Partial<FeishuEvent>): Promise<FeishuEvent> {
-    try {
-      console.log('📤 Feishu createEvent request:', {
-        calendarId,
-        eventData: JSON.stringify(eventData, null, 2)
-      })
-      
-      const client = await this.getHttpClient()
-      const response = await client.post(
-        `/calendar/v4/calendars/${calendarId}/events`,
-        eventData
-      )
-      
-      console.log('📥 Feishu createEvent response:', response.data)
-      
-      if (response.data.code === 0) {
-        return response.data.data
-      } else {
-        console.error('❌ Feishu API error:', response.data)
-        throw new Error(response.data.msg || '创建事件失败')
-      }
-    } catch (error: any) {
-      console.error('创建事件失败:', error)
-      if (error.response) {
-        console.error('❌ HTTP 错误响应:', error.response.data)
-      }
-      throw new Error(error.message || '创建事件失败')
-    }
-  }
-
-  /**
-   * 更新事件
-   * @param calendarId 日历 ID
-   * @param eventId 事件 ID
-   * @param eventData 更新的事件数据
-   */
-  async updateEvent(calendarId: string, eventId: string, eventData: Partial<FeishuEvent>): Promise<FeishuEvent> {
-    try {
-      const client = await this.getHttpClient()
-      const response = await client.put(
-        `/calendar/v4/calendars/${calendarId}/events/${eventId}`,
-        eventData
-      )
-      
-      if (response.data.code === 0) {
-        return response.data.data
-      } else {
-        throw new Error(response.data.msg || '更新事件失败')
-      }
-    } catch (error: any) {
-      console.error('更新事件失败:', error)
-      throw new Error(error.message || '更新事件失败')
-    }
-  }
-
-  /**
    * 删除事件
    * @param calendarId 日历 ID
    * @param eventId 事件 ID
@@ -337,42 +277,6 @@ class FeishuCalendarAPI {
     } catch (error: any) {
       console.error('删除事件失败:', error)
       throw new Error(error.message || '删除事件失败')
-    }
-  }
-
-  /**
-   * 将飞书事件转换为本地格式
-   */
-  convertToLocalEvent(event: FeishuEvent, calendarId: string): LocalCalendarEvent {
-    return {
-      id: event.event_id,
-      title: event.summary,
-      description: event.description,
-      startTime: event.start_time.timestamp,
-      endTime: event.end_time.timestamp,
-      location: event.location,
-      calendarId: calendarId,
-      isFeishuEvent: true
-    }
-  }
-
-  /**
-   * 将本地事件转换为飞书格式
-   */
-  convertToFeishuEvent(event: any): Partial<FeishuEvent> {
-    return {
-      summary: event.title,
-      description: event.description,
-      start_time: {
-        timestamp: event.startTime.toString()
-      },
-      end_time: {
-        timestamp: event.endTime.toString()
-      },
-      location: event.location,
-      reminders: {
-        use_default: true
-      }
     }
   }
 }

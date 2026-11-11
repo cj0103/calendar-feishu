@@ -5,6 +5,7 @@ import ImportExportModal from './ImportExportModal'
 import EventFormModal from './EventFormModal'
 import { LongTermRemindersPanel } from './LongTermRemindersPanel'
 import { ContactsModal } from './ContactsModal'
+import { OAModal } from './OAModal'
 import { SyncManager, SyncStatus } from './sync/SyncManager'
 import { FEISHU_CONFIG } from '../../main/feishuConfig'
 import { FeishuTestPage } from './FeishuTestPage'
@@ -92,6 +93,8 @@ function App(): JSX.Element {
   const [contacts, setContacts] = useState<Contact[]>([])
   // 通讯录弹窗
   const [isContactsOpen, setIsContactsOpen] = useState(false)
+  // OA 设置弹窗
+  const [isOAOpen, setIsOAOpen] = useState(false)
   // 便签
   const [stickyNotes, setStickyNotes] = useState<StickyNote[]>([])
 
@@ -224,6 +227,11 @@ function App(): JSX.Element {
           oaLoginUrl: parsed.oaLoginUrl ?? '',
           oaApiUrl: parsed.oaApiUrl ?? ''
         })
+        
+        // 同步 OA API 地址到主进程（用于证书验证）
+        if (parsed.oaApiUrl && window.api?.setOAApiUrl) {
+          window.api.setOAApiUrl(parsed.oaApiUrl)
+        }
       } catch (e) {
         console.error('Failed to load settings:', e)
       }
@@ -308,6 +316,10 @@ function App(): JSX.Element {
             console.log(`跳过 OA 同步 ${targetEvent.title}：超过 7 天限制`)
             return
           }
+          if (!currentSettings.oaApiUrl || !currentSettings.oaApiUrl.trim()) {
+            console.warn('⚠️ OA API 地址未配置，跳过同步')
+            return
+          }
           const params = {
             apiUrl: currentSettings.oaApiUrl || '',
             beginTime: `${targetEvent.date} ${targetEvent.time || '09:00'}`,
@@ -365,6 +377,11 @@ function App(): JSX.Element {
     if (newSettings.syncTime) {
       const [hour, minute] = newSettings.syncTime.split(':').map(Number)
       syncManager.setSyncTime(hour || 12, minute || 0)
+    }
+    
+    // 同步 OA API 地址到主进程（用于证书验证）
+    if (newSettings.oaApiUrl && window.api?.setOAApiUrl) {
+      window.api.setOAApiUrl(newSettings.oaApiUrl)
     }
     
     // 透明度现在通过 CSS 控制，不需要调用 Electron API
@@ -885,7 +902,7 @@ function App(): JSX.Element {
       >
         <span className="text-xs text-gray-500">桌面日历</span>
         <div className="flex items-center gap-1 no-drag">
-          <button 
+          <button
             onClick={() => setShowTestPage(!showTestPage)}
             className={`w-6 h-6 flex items-center justify-center rounded ${
               showTestPage ? 'bg-purple-200 text-purple-700' : 'hover:bg-purple-100 text-purple-600'
@@ -894,7 +911,14 @@ function App(): JSX.Element {
           >
             🧪
           </button>
-          <button 
+          <button
+            onClick={() => setIsOAOpen(true)}
+            className="w-6 h-6 flex items-center justify-center hover:bg-gray-200 rounded text-green-600"
+            title="OA 同步设置"
+          >
+            📝
+          </button>
+          <button
             onClick={handleMouseIgnore}
             className={`w-6 h-6 flex items-center justify-center rounded ${
               mouseIgnore ? 'bg-green-200 text-green-700' : 'hover:bg-gray-200 text-gray-600'
@@ -932,7 +956,7 @@ function App(): JSX.Element {
           >
             📁
           </button>
-          <button 
+          <button
             onClick={() => setIsContactsOpen(true)}
             className="w-6 h-6 flex items-center justify-center hover:bg-gray-200 rounded text-blue-600"
             title="通讯录"
@@ -1144,6 +1168,13 @@ function App(): JSX.Element {
         onClose={() => setIsContactsOpen(false)}
         contacts={contacts}
         onSaveContacts={saveContacts}
+      />
+
+      <OAModal
+        isOpen={isOAOpen}
+        onClose={() => setIsOAOpen(false)}
+        settings={settings}
+        onSaveSettings={handleSaveSettings}
       />
 
       {contextMenu && (

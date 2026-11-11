@@ -1,6 +1,7 @@
 /**
  * OA 个人日志 API 封装
  * 同步日程到 OA 系统「个人日志」模块
+ * 通过 IPC 调用主进程，使用 Node.js https 模块绕过 Chromium 证书验证
  */
 
 // OA 关键字对照表（代码内部参考，用户界面不显示选择）
@@ -31,48 +32,19 @@ export interface OASyncParams {
 
 /**
  * 保存个人日志到 OA
+ * 通过 IPC 调用主进程，使用 Node.js https 模块绕过 Chromium 证书验证
  */
 export async function savePersonalLog(params: OASyncParams): Promise<OASyncResult> {
-  const body = {
-    code: '',
-    timeType: 0,
-    beginTime: params.beginTime,
-    endTime: params.endTime,
-    participant: params.participant,
-    participantCode: params.participantCode,
-    promptType: 0,
-    promptTypeArr: [],
-    promptInterval: 0,
-    attIds: '',
-    content: params.content,
-    address: '',
-    swwTargets: '',
-    dataType: 3,
-    commonKey: params.commonKey,
-    userName: params.userName,
-    unitName: params.unitName,
-    chooseKey: params.commonKey.map(code => {
-      const kw = OA_KEYWORDS.find(k => k.code === code)
-      return { code, name: kw?.name || '日常工作', type: kw?.type || 1 }
-    }),
-    isLeader: false
+  if (!params.apiUrl || !params.apiUrl.trim()) {
+    throw new Error('OA API 地址未配置，请在设置中填写')
   }
 
-  const response = await fetch(params.apiUrl, {
-    method: 'POST',
-    headers: {
-      'Accept': 'application/json, text/plain, */*',
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${params.token}`
-    },
-    body: JSON.stringify(body)
-  })
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+  // 通过 IPC 调用主进程的 OA API 代理
+  if (window.api?.savePersonalLog) {
+    return await window.api.savePersonalLog(params)
   }
 
-  return await response.json()
+  throw new Error('OA API 代理不可用')
 }
 
 /**

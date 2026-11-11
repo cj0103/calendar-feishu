@@ -14,7 +14,25 @@ export default function SettingsModal({
   settings,
   onSaveSettings
 }: SettingsModalProps): JSX.Element | null {
-  const [localSettings, setLocalSettings] = useState<Settings>(settings)
+  const [localSettings, setLocalSettings] = useState<Settings>({
+    windowOpacity: 90,
+    workdayColor: '#1e3a8a',
+    weekendColor: '#7c3aed',
+    otherMonthColor: '#9ca3af',
+    navButtonColor: '#3b82f6',
+    todayButtonColor: '#ef4444',
+    todayButtonBgColor: '#fef2f2',
+    headerTextColor: '#1f2937',
+    headerTextSize: 16,
+    headerTextFont: 'system-ui',
+    weekDayTextColor: '#4b5563',
+    weekDayTextSize: 12,
+    calendarColor: '#1e3a8a',
+    calendarFontSize: 14,
+    calendarFontFamily: 'system-ui',
+    syncTime: '12:00',
+    ...settings
+  })
   const [activeTab, setActiveTab] = useState<'appearance' | 'text' | 'window'>('appearance')
   const [syncTimeHour, setSyncTimeHour] = useState(12)
   const [syncTimeMinute, setSyncTimeMinute] = useState(0)
@@ -64,7 +82,15 @@ export default function SettingsModal({
         todayButtonColor: settings.todayButtonColor || '#ffffff',
         todayButtonBgColor: settings.todayButtonBgColor || '#2563eb',
         weekDayTextColor: settings.weekDayTextColor || '#6b7280',
-        weekDayTextSize: settings.weekDayTextSize ?? 12
+        weekDayTextSize: settings.weekDayTextSize ?? 12,
+        // OA 同步设置（保留，防止变成 undefined）
+        enableOASync: settings.enableOASync ?? false,
+        oaToken: settings.oaToken ?? '',
+        oaUserName: settings.oaUserName ?? '',
+        oaParticipantCode: settings.oaParticipantCode ?? '',
+        oaUnitName: settings.oaUnitName ?? '',
+        oaLoginUrl: settings.oaLoginUrl ?? '',
+        syncTime: settings.syncTime || '12:00'
       })
     }
   }, [isOpen, settings])
@@ -73,6 +99,7 @@ export default function SettingsModal({
     // 保存同步时间设置
     const syncTime = `${syncTimeHour.toString().padStart(2, '0')}:${syncTimeMinute.toString().padStart(2, '0')}`
     const finalSettings = { ...localSettings, syncTime }
+    console.log('💾 保存设置:', finalSettings)
     onSaveSettings(finalSettings)
     onClose()
   }
@@ -81,7 +108,7 @@ export default function SettingsModal({
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg shadow-2xl w-[450px] max-h-[600px] flex flex-col">
+      <div className="bg-white rounded-lg shadow-2xl w-[550px] max-h-[700px] flex flex-col">
         <div className="p-6 border-b border-gray-200">
           <h2 className="text-lg font-bold">设置</h2>
           
@@ -696,6 +723,7 @@ export default function SettingsModal({
               </div>
             </div>
           )}
+
         </div>
 
         {/* 固定底部按钮 */}

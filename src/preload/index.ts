@@ -83,5 +83,20 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.invoke('export:saveFile', data, defaultPath),
   // 导入功能
   openImportFile: () => 
-    ipcRenderer.invoke('import:openFile')
+    ipcRenderer.invoke('import:openFile'),
+  // OA 同步相关
+  setOAApiUrl: (apiUrl: string) =>
+    ipcRenderer.invoke('oa:setApiUrl', apiUrl),
+  savePersonalLog: (params: {
+    apiUrl: string
+    beginTime: string
+    endTime: string
+    content: string
+    commonKey: string[]
+    token: string
+    participant: string
+    participantCode: string
+    userName: string
+    unitName: string
+  }) => ipcRenderer.invoke('oa:savePersonalLog', params)
 })

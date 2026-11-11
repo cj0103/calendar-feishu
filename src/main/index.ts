@@ -4,7 +4,7 @@
  */
 import { app, shell, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, session } from 'electron'
 import { join } from 'path'
-import { writeFileSync, readFileSync, existsSync } from 'fs'
+import { writeFileSync, readFileSync, existsSync, unlinkSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { feishuAuth } from './feishuAuth'
 import { feishuCalendarAPI } from './feishuCalendar'
@@ -276,25 +276,138 @@ app.whenReady().then(() => {
   electronApp.setAppUserModelId('com.desktop.calendar')
 
   // 跳过 OA 内部服务器的证书验证（自签名/内部 CA），用于 renderer 进程的 fetch 请求
-  // 域名从配置中读取，避免硬编码敏感信息
-  session.defaultSession.setCertificateVerifyProc((request, callback) => {
-    const hostname = request.hostname
-    // 从用户配置中读取需要跳过验证的域名
-    const configPath = path.join(app.getPath('userData'), 'feishu-user-config.json')
+  // 域名通过 IPC 从渲染进程同步，避免硬编码敏感信息
+  let oaApiHostname = ''
+  
+  // 从持久化存储加载 OA API 主机名
+  const oaConfigPath = join(app.getPath('userData'), 'oa-config.json')
+  try {
+    if (existsSync(oaConfigPath)) {
+      const oaConfig = JSON.parse(readFileSync(oaConfigPath, 'utf-8'))
+      if (oaConfig.apiUrl) {
+        const url = new URL(oaConfig.apiUrl)
+        oaApiHostname = url.hostname
+        console.log('[OA] 从持久化存储加载证书验证域名:', oaApiHostname)
+      }
+    }
+  } catch (e) {
+    console.error('[OA] 读取持久化配置失败:', e)
+  }
+  
+  // IPC 处理器：接收渲染进程同步的 OA API 地址
+  ipcMain.handle('oa:setApiUrl', (_, apiUrl: string) => {
     try {
-      if (fs.existsSync(configPath)) {
-        const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'))
-        const oaApiUrl = config.oaApiUrl || ''
-        if (oaApiUrl) {
-          const url = new URL(oaApiUrl)
-          if (hostname === url.hostname) {
-            callback(0) // 0 = 信任证书
-            return
-          }
+      if (apiUrl) {
+        const url = new URL(apiUrl)
+        oaApiHostname = url.hostname
+        console.log('[OA] 证书验证域名已更新:', oaApiHostname)
+
+        // 持久化存储
+        const oaConfig = { apiUrl, hostname: oaApiHostname }
+        writeFileSync(oaConfigPath, JSON.stringify(oaConfig, null, 2))
+      } else {
+        oaApiHostname = ''
+        // 清空持久化存储
+        if (existsSync(oaConfigPath)) {
+          unlinkSync(oaConfigPath)
         }
       }
     } catch (e) {
-      // 配置读取失败，忽略
+      console.error('[OA] 解析 API地址失败:', e)
+      oaApiHostname = ''
+    }
+  })
+
+  // IPC 处理器：OA API 请求代理（使用 Node.js https 模块，绕过 Chromium 证书验证）
+  ipcMain.handle('oa:savePersonalLog', async (_, params: {
+    apiUrl: string
+    beginTime: string
+    endTime: string
+    content: string
+    commonKey: string[]
+    token: string
+    participant: string
+    participantCode: string
+    userName: string
+    unitName: string
+  }) => {
+    const https = require('https')
+    const url = new URL(params.apiUrl)
+
+    // 构建请求体
+    const body = {
+      code: '',
+      timeType: 0,
+      beginTime: params.beginTime,
+      endTime: params.endTime,
+      participant: params.participant,
+      participantCode: params.participantCode,
+      promptType: 0,
+      promptTypeArr: [],
+      promptInterval: 0,
+      attIds: '',
+      content: params.content,
+      address: '',
+      swwTargets: '',
+      dataType: 3,
+      commonKey: params.commonKey,
+      userName: params.userName,
+      unitName: params.unitName,
+      chooseKey: params.commonKey.map((code: string) => {
+        const keywords = [
+          { code: 'ty_rcgz', name: '日常工作', type: 1 },
+          { code: 'ty_dy', name: '调研', type: 1 },
+          { code: 'ty_qxj', name: '请休假', type: 1 }
+        ]
+        const kw = keywords.find(k => k.code === code)
+        return { code, name: kw?.name || '日常工作', type: kw?.type || 1 }
+      }),
+      isLeader: false
+    }
+
+    const options = {
+      hostname: url.hostname,
+      port: url.port || 443,
+      path: url.pathname + url.search,
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json, text/plain, */*',
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${params.token}`,
+        'Origin': `${url.protocol}//${url.hostname}`,
+        'Referer': `${url.protocol}//${url.hostname}/`
+      },
+      rejectUnauthorized: false // 跳过证书验证
+    }
+
+    return new Promise((resolve, reject) => {
+      const req = https.request(options, (res: any) => {
+        let data = ''
+        res.on('data', (chunk: any) => data += chunk)
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(data))
+          } catch (e) {
+            reject(new Error(`HTTP ${res.statusCode}: ${data}`))
+          }
+        })
+      })
+
+      req.on('error', (e: any) => {
+        reject(e)
+      })
+
+      req.write(JSON.stringify(body))
+      req.end()
+    })
+  })
+  
+  session.defaultSession.setCertificateVerifyProc((request, callback) => {
+    const hostname = request.hostname
+    // 如果请求的域名与配置的 OA API 域名匹配，跳过证书验证
+    if (oaApiHostname && hostname === oaApiHostname) {
+      callback(0) // 0 = 信任证书
+      return
     }
     callback(-2) // -2 = 使用默认验证
   })
