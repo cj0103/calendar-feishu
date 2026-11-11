@@ -9,6 +9,12 @@
     "!**/feishu-user-config.json",
     "!**/feishuConfig.ts"
   ],
+  "extraResources": [
+    {
+      "from": "native/workerw.node",
+      "to": "workerw.node"
+    }
+  ],
   "win": {
     "target": [
       {

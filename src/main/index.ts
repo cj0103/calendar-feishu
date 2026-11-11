@@ -5,6 +5,7 @@
 import { app, shell, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, session } from 'electron'
 import { join } from 'path'
 import { writeFileSync, readFileSync, existsSync, unlinkSync } from 'fs'
+import { createRequire } from 'module'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { feishuAuth } from './feishuAuth'
 import { feishuCalendarAPI } from './feishuCalendar'
@@ -13,6 +14,83 @@ import { configManager } from './configManager'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
+
+// ============================================================================
+// 桌面驻留（属主挂靠）
+//
+// 机制（逆向 365 桌面日历 + 纯 C++/Electron 双路验证）：
+//   把窗口的「属主」设为桌面图标控件 SysListView32（explorer 进程内）。
+//   · 窗口仍是顶层身份 → 键盘/输入法/图层照常
+//   · 属主是桌面 → Win+D / 显示桌面把它当桌面一部分，不会隐藏或最小化
+//   · 位置用 HWND_BOTTOM（普通窗口层最底）+ 属主约束 → 壁纸之上、所有应用之下
+//   守护线程：窗口被点击激活后系统会把它提到最顶，立即拉回底部（严格不越级）。
+//
+// 注：主进程是 ESM，加载 .node 必须用 createRequire。
+// ============================================================================
+const nodeRequire = createRequire(import.meta.url)
+
+interface DockNative {
+  dockToDesktop(hwnd: number): string
+  startOwnerGuard(hwnd: number): string
+  stopOwnerGuard(): string
+  zorderReport?(hwnd: number): string
+}
+
+let dockNative: DockNative | null = null
+let dockGuardStarted = false
+
+function loadDockNative(): DockNative | null {
+  if (process.platform !== 'win32') return null
+  // 打包后：resources/workerw.node；开发时：项目根 native/workerw.node
+  const candidates = [
+    join(process.resourcesPath || '', 'workerw.node'),
+    join(app.getAppPath(), 'native', 'workerw.node')
+  ]
+  for (const p of candidates) {
+    try {
+      if (!existsSync(p)) continue
+      const mod = nodeRequire(p) as DockNative
+      console.log('[dock] 原生插件已加载:', p)
+      return mod
+    } catch (error) {
+      console.error('[dock] 插件加载失败:', p, (error as Error).message)
+    }
+  }
+  console.warn('[dock] 未找到 workerw.node，驻留功能不可用')
+  return null
+}
+
+function hwndOf(win: BrowserWindow): number {
+  const buf = win.getNativeWindowHandle()
+  // win32 x64：指针宽 8 字节
+  return buf.length >= 8 ? Number(buf.readBigUInt64LE(0)) : buf.readUInt32LE(0)
+}
+
+/** 挂靠到桌面层（幂等，可重复调用） */
+function dockToDesktop(tag: string): void {
+  if (!dockNative || !mainWindow || mainWindow.isDestroyed()) return
+  try {
+    const info = dockNative.dockToDesktop(hwndOf(mainWindow))
+    console.log(`[dock:${tag}]`, info)
+  } catch (error) {
+    console.error(`[dock:${tag}] 失败:`, (error as Error).message)
+  }
+}
+
+/** 首次挂靠 + 启动守护（只要一次） */
+function setupDesktopDock(): void {
+  if (!dockNative) return
+  dockToDesktop('init')
+  if (!dockGuardStarted && mainWindow) {
+    try {
+      const r = dockNative.startOwnerGuard(hwndOf(mainWindow))
+      dockGuardStarted = true
+      console.log('[dock:guard]', r)
+    } catch (error) {
+      console.error('[dock:guard] 启动失败:', (error as Error).message)
+    }
+  }
+}
 
 // 窗口配置文件路径（存储窗口位置和大小）
 const WINDOW_CONFIG_PATH = join(app.getPath('userData'), 'window-config.json')
@@ -176,6 +254,9 @@ function createWindow(): void {
       
       mainWindow.show()
       mainWindow.focus()
+
+      // 桌面驻留：首帧稳定后挂靠（属主设为桌面图标控件，Win+D 免疫 + 永不越级）
+      setTimeout(() => setupDesktopDock(), 300)
     })
 
   mainWindow.on('show', () => {
@@ -187,6 +268,8 @@ function createWindow(): void {
     } catch (error) {
       // 忽略错误
     }
+    // 隐藏再显示后补挂一次（属主偶发被重置，或 explorer 重启后句柄变化）
+    setTimeout(() => dockToDesktop('reshow'), 200)
   })
 
   // 处理窗口失去焦点（点击桌面其他地方）
@@ -228,48 +311,10 @@ function createWindow(): void {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
 
-  // 窗口完全显示后，确保始终在底层（延迟 1 秒启动）
-  setTimeout(() => {
-    // 检查窗口是否仍然可用
-    if (!mainWindow || mainWindow.isDestroyed()) {
-      console.log('[KeepBottom] Window already destroyed, skipping')
-      return
-    }
-    
-    // 初始设置：确保窗口在底层
-    try {
-      mainWindow.setAlwaysOnBottom(true)
-      console.log('[KeepBottom] Window set to always on bottom')
-    } catch (error) {
-      console.log('[KeepBottom] Error setting always on bottom:', error)
-    }
-    
-    // 监听窗口焦点事件，确保失去焦点时在底层
-    mainWindow.on('blur', () => {
-      try {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.setAlwaysOnBottom(true)
-          console.log('[KeepBottom] Window lost focus, ensuring always on bottom')
-        }
-      } catch (error) {
-        // 忽略错误
-      }
-    })
-    
-    // 监听窗口显示事件，确保显示时在底层
-    mainWindow.on('show', () => {
-      try {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.setAlwaysOnBottom(true)
-          console.log('[KeepBottom] Window shown, ensuring always on bottom')
-        }
-      } catch (error) {
-        // 忽略错误
-      }
-    })
-    
-    console.log('[KeepBottom] Focus and show event listeners added')
-  }, 1000)  // 延迟 1 秒启动
+  // 旧版「假驻留」实现（调用不存在的 setAlwaysOnBottom，只会刷错误日志）已移除。
+  // 现在由原生插件接管：属主挂靠到桌面图标控件 + 守护线程把窗口钉在
+  // 「壁纸之上、所有应用之下」，Win+D / 显示桌面不再影响本窗口。
+  // 相关调用见 setupDesktopDock()（ready-to-show 后触发）与 mainWindow.on('show')。
 }
 
 app.whenReady().then(() => {
@@ -1038,12 +1083,24 @@ app.whenReady().then(() => {
     }
   })
 
+  // 桌面驻留：先加载原生插件，再由 createWindow 的 ready-to-show 触发挂靠
+  dockNative = loadDockNative()
+
   createWindow()
   createTray()
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+// 退出前卸载守护线程（否则线程还在拉窗口，退出会变慢）
+app.on('before-quit', () => {
+  try {
+    if (dockNative && dockGuardStarted) dockNative.stopOwnerGuard()
+  } catch {
+    // 忽略
+  }
 })
 
 app.on('window-all-closed', () => {

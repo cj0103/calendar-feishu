@@ -2,6 +2,38 @@
 
 所有重要的项目变更都将记录在此文件中。
 
+## [1.9.0] - 2026-11-11
+
+### 🖥️ 桌面驻留重构（重大修复）
+
+**问题**：日历在 Win+D / 「显示桌面」后被隐藏或最小化；点击日历时又会跳到其他应用之上。
+此前尝试过「嵌入壁纸层」「定时器压制 Z 序」「事件钩子压制」等方案，均无法稳定满足。
+
+**根因**：问题不在"压制速度"，而在"窗口身份"——一直在顶层窗口的身份里抢 Z 序。
+
+**方案**（逆向 365 桌面日历后确认，并用纯 C++ / Electron 两个验证工程跑通）：
+- 通过 `SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 桌面SysListView32)` 把窗口「属主」设为桌面图标控件
+  - 窗口保持顶层身份 → 键盘、中文输入法正常
+  - 归属桌面 → Win+D 不把它当普通窗口处理，Z 序天然夹在壁纸与所有应用之间
+- 位置使用 `HWND_BOTTOM`（普通窗口层最底）+ 属主约束，实现「壁纸之上、应用之下」
+  - 注意：`HWND_TOP` 是普通窗口层最顶，会把窗口压到其他应用之上；属主句柄是子窗口，不能作为 `hWndInsertAfter`
+- 守护线程：`EVENT_SYSTEM_FOREGROUND` 监听前台切换，窗口被激活后立即拉回，并在 400ms 内以 40ms 节奏连击重放；
+  每秒检查属主健康状态，explorer 重启后自动重新挂靠
+
+### ✨ 新增
+- 原生插件 `native/`（Rust + napi-rs）：`dock_to_desktop` / `start_owner_guard` / `undock` / `stop_owner_guard` / `zorder_report`
+- 技术文档 `docs/desktop-residency.md`：机制原理、编译方法、验证清单、故障排查、已知限制
+- `electron-builder.json` 新增 `extraResources`，打包后原生模块位于 `resources/workerw.node`
+
+### 🔄 优化
+- 主进程 ESM 环境下使用 `createRequire(import.meta.url)` 加载 `.node`
+- `ready-to-show` 后挂靠；窗口 `show` 时补挂；`before-quit` 停止守护线程
+- 原生插件缺失时降级运行（应用照常启动，仅失去驻留特性）
+
+### 🐛 修复
+- 删除旧的假驻留实现：原代码调用不存在的 `BrowserWindow.setAlwaysOnBottom()`
+  （Electron 无此 API），导致窗口每次失焦/显示都抛 `TypeError: setAlwaysOnBottom is not a function`
+
 ## [1.3.0] - 2026-03-18
 
 ### ✨ 新增功能
