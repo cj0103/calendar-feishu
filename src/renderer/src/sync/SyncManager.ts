@@ -66,7 +66,6 @@ export class SyncManager {
   private syncTimer: ReturnType<typeof setInterval> | null = null
   private syncTimeHour: number = 12
   private syncTimeMinute: number = 0
-  private onOASyncTrigger?: (event: CalendarEvent) => void
 
   /**
    * 获取当前配置的日历 ID
@@ -136,10 +135,6 @@ export class SyncManager {
             task.event.lastSyncTime = Date.now()
             this.updateLocalEvent(task.event)
             console.log(`✅ 创建成功：${task.event.title}`)
-            // 飞书同步成功后，触发 OA 同步
-            if (this.onOASyncTrigger) {
-              this.onOASyncTrigger(task.event)
-            }
             return true
           }
           
@@ -194,10 +189,6 @@ export class SyncManager {
             task.event.lastSyncTime = Date.now()
             this.updateLocalEvent(task.event)
             console.log(`✅ 更新成功：${task.event.title}`)
-            // 飞书同步成功后，触发 OA 同步
-            if (this.onOASyncTrigger) {
-              this.onOASyncTrigger(task.event)
-            }
             return true
           }
           
@@ -411,26 +402,12 @@ export class SyncManager {
             lastSync.getMonth() !== today.getMonth() ||
             lastSync.getFullYear() !== today.getFullYear()) {
           console.log(` 定时同步触发：${currentHour.toString().padStart(2, '0')}:${currentMinute.toString().padStart(2, '0')}`)
-          this.sync().then(() => {
-            // 飞书同步完成后，触发 OA 同步（批量模式，不传事件）
-            if (this.onOASyncTrigger) {
-              this.onOASyncTrigger(null as any)
-            }
-          })
+          this.sync()
         }
       }
     }, 60000) // 每分钟检查一次
 
     console.log(`⏰ 定时同步已启动，目标时间：${this.syncTimeHour.toString().padStart(2, '0')}:${this.syncTimeMinute.toString().padStart(2, '0')}`)
-  }
-
-  /**
-   * 注册 OA 同步回调
-   * 飞书同步成功后会调用此回调触发 OA 同步
-   * @param callback 回调函数，参数为同步成功的日程（null 表示批量同步模式）
-   */
-  setOASyncCallback(callback: (event: CalendarEvent | null) => void): void {
-    this.onOASyncTrigger = callback
   }
 
   /**

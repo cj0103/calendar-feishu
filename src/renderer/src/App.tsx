@@ -5,7 +5,6 @@ import ImportExportModal from './ImportExportModal'
 import EventFormModal from './EventFormModal'
 import { LongTermRemindersPanel } from './LongTermRemindersPanel'
 import { ContactsModal } from './ContactsModal'
-import { OAModal } from './OAModal'
 import { SyncManager, SyncStatus } from './sync/SyncManager'
 import { FEISHU_CONFIG } from '../../main/feishuConfig'
 import { FeishuTestPage } from './FeishuTestPage'
@@ -13,7 +12,6 @@ import { FeishuConfigWizard } from './components/FeishuConfigWizard'
 import { applyOpacity } from './utils/colorUtils'
 import { holidayManager, DayType } from './utils/holidayManager'
 import { getLunarDateCached } from './utils/lunarUtils'
-import { savePersonalLog, isValidOATime } from './services/oa-api'
 import { formatTimeForSort } from './utils/timeUtils'
 
 // 星期几的显示名称
@@ -93,8 +91,6 @@ function App(): JSX.Element {
   const [contacts, setContacts] = useState<Contact[]>([])
   // 通讯录弹窗
   const [isContactsOpen, setIsContactsOpen] = useState(false)
-  // OA 设置弹窗
-  const [isOAOpen, setIsOAOpen] = useState(false)
   // 便签
   const [stickyNotes, setStickyNotes] = useState<StickyNote[]>([])
 
@@ -217,21 +213,8 @@ function App(): JSX.Element {
           todayButtonBgColor: parsed.todayButtonBgColor || '#2563eb',
           weekDayTextColor: parsed.weekDayTextColor || '#6b7280',
           weekDayTextSize: parsed.weekDayTextSize ?? 12,
-          syncTime: parsed.syncTime || '12:00',
-          // OA 同步设置
-          enableOASync: parsed.enableOASync ?? false,
-          oaToken: parsed.oaToken ?? '',
-          oaUserName: parsed.oaUserName ?? '',
-          oaParticipantCode: parsed.oaParticipantCode ?? '',
-          oaUnitName: parsed.oaUnitName ?? '',
-          oaLoginUrl: parsed.oaLoginUrl ?? '',
-          oaApiUrl: parsed.oaApiUrl ?? ''
+          syncTime: parsed.syncTime || '12:00'
         })
-        
-        // 同步 OA API 地址到主进程（用于证书验证）
-        if (parsed.oaApiUrl && window.api?.setOAApiUrl) {
-          window.api.setOAApiUrl(parsed.oaApiUrl)
-        }
       } catch (e) {
         console.error('Failed to load settings:', e)
       }
@@ -305,66 +288,6 @@ function App(): JSX.Element {
       const [hour, minute] = (settings.syncTime || '12:00').split(':').map(Number)
       syncManager.setSyncTime(hour || 12, minute || 0)
 
-      // 注册 OA 同步回调（飞书同步成功后触发 OA 同步）
-      // 使用 ref 读取最新 settings，避免闭包过期
-      syncManager.setOASyncCallback(async (event: CalendarEvent | null) => {
-        const currentSettings = JSON.parse(localStorage.getItem('calendar-settings') || '{}') as Settings
-        if (!currentSettings.enableOASync || !currentSettings.oaToken) return
-
-        const doOASync = async (targetEvent: CalendarEvent) => {
-          if (!isValidOATime(targetEvent.date)) {
-            console.log(`跳过 OA 同步 ${targetEvent.title}：超过 7 天限制`)
-            return
-          }
-          if (!currentSettings.oaApiUrl || !currentSettings.oaApiUrl.trim()) {
-            console.warn('⚠️ OA API 地址未配置，跳过同步')
-            return
-          }
-          const params = {
-            apiUrl: currentSettings.oaApiUrl || '',
-            beginTime: `${targetEvent.date} ${targetEvent.time || '09:00'}`,
-            endTime: `${targetEvent.date} ${targetEvent.time ? add30Minutes(targetEvent.time) : '09:30'}`,
-            content: targetEvent.title,
-            commonKey: ['ty_rcgz'],
-            token: currentSettings.oaToken!,
-            participant: currentSettings.oaUserName || '',
-            participantCode: currentSettings.oaParticipantCode || '',
-            userName: currentSettings.oaUserName || '',
-            unitName: currentSettings.oaUnitName || ''
-          }
-          try {
-            const result = await savePersonalLog(params)
-            if (result.flag === 0) {
-              const allEvents = JSON.parse(localStorage.getItem('calendar-events') || '[]') as CalendarEvent[]
-              const updated = allEvents.map(e => 
-                e.id === targetEvent.id ? { ...e, oaSynced: true, oaSyncTime: Date.now() } : e
-              )
-              localStorage.setItem('calendar-events', JSON.stringify(updated))
-              setEvents(updated)
-              console.log(`✅ OA 同步成功：${targetEvent.title}`)
-            } else if (result.flag === -1) {
-              console.error(' OA Token 已过期，请在设置中重新扫码登录')
-            }
-          } catch (err) {
-            console.error('OA 同步失败:', err)
-          }
-        }
-
-        if (event) {
-          // 单条同步模式：飞书同步成功后立即同步该条到 OA
-          console.log(`🔄 飞书同步成功，开始 OA 同步：${event.title}`)
-          doOASync(event)
-        } else {
-          // 批量同步模式：定时同步完成后，同步过去 7 天内所有未同步的日程
-          console.log('🔄 定时同步完成，开始批量 OA 同步...')
-          const allEvents = JSON.parse(localStorage.getItem('calendar-events') || '[]') as CalendarEvent[]
-          const pendingEvents = allEvents.filter((e: CalendarEvent) => 
-            isValidOATime(e.date) && !e.oaSynced && !e.skipSync
-          )
-          await Promise.allSettled(pendingEvents.map(doOASync))
-        }
-      })
-      
       setSyncInitialized(true)
     }
   }, [syncInitialized, settings.syncTime, syncManager])
@@ -378,12 +301,7 @@ function App(): JSX.Element {
       const [hour, minute] = newSettings.syncTime.split(':').map(Number)
       syncManager.setSyncTime(hour || 12, minute || 0)
     }
-    
-    // 同步 OA API 地址到主进程（用于证书验证）
-    if (newSettings.oaApiUrl && window.api?.setOAApiUrl) {
-      window.api.setOAApiUrl(newSettings.oaApiUrl)
-    }
-    
+
     // 透明度现在通过 CSS 控制，不需要调用 Electron API
   }
 
@@ -630,7 +548,6 @@ function App(): JSX.Element {
       if (totalSynced > 0) {
         console.log(`✅ 同步完成！新增 ${result.added}，更新 ${result.updated}，上传 ${result.uploaded}`)
       }
-      // OA 同步已通过 SyncManager 回调处理，无需在此调用
     } catch (error: any) {
       setSyncStatus(prev => ({
         ...prev,
@@ -639,14 +556,6 @@ function App(): JSX.Element {
       }))
       console.error('同步失败:', error)
     }
-  }
-
-  // 辅助函数：时间加 30 分钟
-  const add30Minutes = (time: string): string => {
-    const [h, m] = time.split(':').map(Number)
-    const date = new Date()
-    date.setHours(h, m + 30)
-    return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`
   }
 
   // 获取今天的日期字符串（本地时间）
@@ -912,13 +821,6 @@ function App(): JSX.Element {
             🧪
           </button>
           <button
-            onClick={() => setIsOAOpen(true)}
-            className="w-6 h-6 flex items-center justify-center hover:bg-gray-200 rounded text-green-600"
-            title="OA 同步设置"
-          >
-            📝
-          </button>
-          <button
             onClick={handleMouseIgnore}
             className={`w-6 h-6 flex items-center justify-center rounded ${
               mouseIgnore ? 'bg-green-200 text-green-700' : 'hover:bg-gray-200 text-gray-600'
@@ -1168,13 +1070,6 @@ function App(): JSX.Element {
         onClose={() => setIsContactsOpen(false)}
         contacts={contacts}
         onSaveContacts={saveContacts}
-      />
-
-      <OAModal
-        isOpen={isOAOpen}
-        onClose={() => setIsOAOpen(false)}
-        settings={settings}
-        onSaveSettings={handleSaveSettings}
       />
 
       {contextMenu && (

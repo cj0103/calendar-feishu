@@ -83,13 +83,6 @@ export default function SettingsModal({
         todayButtonBgColor: settings.todayButtonBgColor || '#2563eb',
         weekDayTextColor: settings.weekDayTextColor || '#6b7280',
         weekDayTextSize: settings.weekDayTextSize ?? 12,
-        // OA 同步设置（保留，防止变成 undefined）
-        enableOASync: settings.enableOASync ?? false,
-        oaToken: settings.oaToken ?? '',
-        oaUserName: settings.oaUserName ?? '',
-        oaParticipantCode: settings.oaParticipantCode ?? '',
-        oaUnitName: settings.oaUnitName ?? '',
-        oaLoginUrl: settings.oaLoginUrl ?? '',
         syncTime: settings.syncTime || '12:00'
       })
     }

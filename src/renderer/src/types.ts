@@ -13,9 +13,6 @@ export interface CalendarEvent {
   endTime?: string            // 结束时间（ISO 格式）
   lastSyncTime?: number       // 最后同步时间戳（用于冲突判断）
 
-  // OA 同步字段
-  oaSynced?: boolean          // OA 同步状态
-  oaSyncTime?: number         // OA 同步时间戳
   skipSync?: boolean          // 不同步日历（仅本地保存）
 }
 
@@ -72,15 +69,6 @@ export interface Settings {
   
   // 同步设置
   syncTime?: string            // 定时同步时间（格式 "HH:MM"，默认 "12:00"）
-
-  // OA 同步设置
-  enableOASync?: boolean       // OA 同步功能开关（默认 false）
-  oaToken?: string             // OA Token
-  oaUserName?: string          // 用户名（脱敏：YOUR_NAME）
-  oaParticipantCode?: string   // 参与人编码（脱敏：YOUR_CODE）
-  oaUnitName?: string          // 单位名称（脱敏：YOUR_UNIT）
-  oaLoginUrl?: string          // OA 登录页面 URL
-  oaApiUrl?: string            // OA API 地址（用户自行配置）
 }
 
 /**
